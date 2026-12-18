@@ -30,14 +30,14 @@ Um limpador de Mac **100% nativo em SwiftUI (macOS 26 Tahoe / Liquid Glass)** co
 - Para compilar do código-fonte: **Xcode / Swift 6.2+**
 
 ### Opção 1 — Instalador `.dmg` (GitHub Releases)
-1. Baixe o `Vassoura.dmg` na aba **Releases** deste repositório.
+1. Baixe o `Vassoura.dmg` na página de [Releases](https://github.com/tqchagas/vassoura/releases/latest).
 2. Abra o `.dmg` e arraste **Vassoura.app** para a pasta **Applications**.
 3. Como o app é distribuído diretamente fora da Mac App Store (sem assinatura paga da Apple Developer Program), na primeira abertura clique com o botão direito → **Abrir** (ou libere em *Ajustes do Sistema → Privacidade e Segurança*).
 4. *(Opcional, recomendado)* Conceda **Acesso Total ao Disco** em *Ajustes do Sistema → Privacidade e Segurança → Acesso Total ao Disco* para enxergar todas as pastas protegidas da `~/Library`.
 
 ### Opção 2 — Compilar e gerar `.app` e `.dmg` localmente em 1 comando
 ```bash
-git clone https://github.com/<seu-usuario>/vassoura.git
+git clone https://github.com/tqchagas/vassoura.git
 cd vassoura
 ./Packaging/build-dmg.sh
 open dist/Vassoura.dmg
