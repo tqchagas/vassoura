@@ -1,0 +1,79 @@
+import CleanMyMacCore
+import SwiftUI
+
+struct SidebarView: View {
+    @Bindable var viewModel: AppViewModel
+    @State private var showSafetyPopover = false
+
+    var body: some View {
+        List(selection: $viewModel.selectedDestination) {
+            Section("Limpeza") {
+                ForEach(SidebarDestination.allCases) { destination in
+                    NavigationLink(value: destination) {
+                        HStack {
+                            Label(destination.title, systemImage: destination.symbolName)
+                            Spacer()
+                            if let badge = badgeText(for: destination) {
+                                Text(badge)
+                                    .font(.caption2.monospacedDigit().weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(.quaternary, in: Capsule())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 8) {
+                Button {
+                    showSafetyPopover.toggle()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.shield.fill")
+                            .foregroundStyle(.green)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Guarda de Segurança")
+                                .font(.caption.weight(.semibold))
+                            Text("Lixeira primeiro · 100% local")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showSafetyPopover, arrowEdge: .trailing) {
+                    SafetyGuardPopoverView(
+                        trashHistory: viewModel.trashHistory,
+                        onRevealInFinder: viewModel.revealInFinder,
+                        onOpenTrash: viewModel.openTrashInFinder
+                    )
+                }
+            }
+            .padding(12)
+        }
+        .navigationTitle("CleanMyMac")
+    }
+
+    private func badgeText(for destination: SidebarDestination) -> String? {
+        switch destination {
+        case .smartScan:
+            guard let summary = viewModel.smartScanSummary, summary.totalReclaimableBytes > 0 else { return nil }
+            return DiskFormatting.bytes(summary.totalReclaimableBytes)
+        case .systemJunk:
+            guard let report = viewModel.junkReport, report.totalBytes > 0 else { return nil }
+            return DiskFormatting.bytes(report.totalBytes)
+        }
+    }
+}
