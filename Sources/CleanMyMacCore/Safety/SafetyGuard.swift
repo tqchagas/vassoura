@@ -232,12 +232,23 @@ public struct SafetyGuard: Sendable {
     }
 
     private func isInsideAppBundle(_ path: String) -> Bool {
-        let components = path.split(separator: "/")
+        let components = path.split(separator: "/").map(String.init)
         guard components.count >= 2 else { return false }
+        let fm = FileManager.default
+        var prefix = ""
         // Check strictly ancestor components (all except last)
         for index in 0..<(components.count - 1) {
+            prefix += "/" + components[index]
             if components[index].lowercased().hasSuffix(".app") {
-                return true
+                let nextComponent = components[index + 1]
+                // Distinguish real macOS .app bundles from reverse-DNS cache folders like `com.vendor.app`
+                if nextComponent == "Contents"
+                    || fm.fileExists(atPath: prefix + "/Contents")
+                    || Self.isStrictDescendant(prefix, of: "/Applications")
+                    || Self.isStrictDescendant(prefix, of: homePath + "/Applications")
+                    || Self.isStrictDescendant(prefix, of: "/System/Applications") {
+                    return true
+                }
             }
         }
         return false

@@ -197,6 +197,7 @@ struct SafetyGuardTests {
 
         let allowedCases: [(URL, SafetyIntent)] = [
             (home.appendingPathComponent("Library/Caches/com.example.safe"), .systemJunk),
+            (home.appendingPathComponent("Library/Caches/com.vendor.app/cache.bin"), .systemJunk),
             (home.appendingPathComponent("Library/Developer/Xcode/DerivedData/MyApp-abc"), .systemJunk),
             (home.appendingPathComponent("Downloads/big-video.mov"), .largeOrOldFile),
             (home.appendingPathComponent("Desktop/old-installer.dmg"), .largeOrOldFile)
