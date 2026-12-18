@@ -1,14 +1,18 @@
 import CleanMyMacCore
+import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
     @Bindable var viewModel: AppViewModel
+    @Bindable var monitor: MenuBarMonitorViewModel
+    @State private var launchAtLogin = (SMAppService.mainApp.status == .enabled)
+    @State private var loginStatusError: String?
 
     var body: some View {
         TabView {
             generalTab
                 .tabItem {
-                    Label("Privacidade", systemImage: "hand.raised.fill")
+                    Label("Geral", systemImage: "gearshape")
                 }
 
             permissionsTab
@@ -21,16 +25,41 @@ struct SettingsView: View {
                     Label("Guarda de Segurança", systemImage: "checkmark.shield.fill")
                 }
         }
-        .frame(width: 520, height: 380)
+        .frame(width: 540, height: 400)
     }
 
     private var generalTab: some View {
         Form {
+            Section("Agente na Barra de Menus") {
+                Toggle("Exibir percentual de CPU ao lado do ícone na barra de menus", isOn: $monitor.showCompactMetricInMenuBar)
+
+                Toggle("Iniciar CleanMyMac no login do macOS", isOn: $launchAtLogin)
+                    .onChange(of: launchAtLogin) { _, enabled in
+                        do {
+                            if enabled {
+                                try SMAppService.mainApp.register()
+                            } else {
+                                try SMAppService.mainApp.unregister()
+                            }
+                            loginStatusError = nil
+                        } catch {
+                            loginStatusError = "Disponível quando aberto como bundle CleanMyMac.app (\(error.localizedDescription))."
+                            launchAtLogin = (SMAppService.mainApp.status == .enabled)
+                        }
+                    }
+
+                if let loginStatusError {
+                    Text(loginStatusError)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("Privacidade e Execução Local") {
-                LabeledContent("Conta ou Login", value: "Nenhum (100% offline)")
+                LabeledContent("Conta ou Login", value: "Nenhum (100% local)")
                 LabeledContent("Telemetria e Analytics", value: "Desativados permanentemente")
                 LabeledContent("Modo de Exclusão", value: "Sempre Lixeira primeiro")
-                LabeledContent("Versão do Motor", value: CleanMyMacCoreVersion.current)
+                LabeledContent("Versão", value: CleanMyMacCoreVersion.current)
             }
         }
         .formStyle(.grouped)

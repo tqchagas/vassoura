@@ -19,6 +19,7 @@ struct SidebarView: View {
 
             Section("Aplicativos") {
                 sidebarLink(.uninstaller)
+                sidebarLink(.updater)
             }
         }
         .listStyle(.sidebar)
@@ -95,6 +96,9 @@ struct SidebarView: View {
         case .uninstaller:
             guard !viewModel.installedApps.isEmpty else { return nil }
             return "\(viewModel.installedApps.count)"
+        case .updater:
+            let count = viewModel.pendingAppUpdates.count
+            return count > 0 ? "\(count)" : nil
         }
     }
 }

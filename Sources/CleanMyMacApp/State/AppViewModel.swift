@@ -9,6 +9,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
     case spaceLens
     case largeOld
     case uninstaller
+    case updater
 
     var id: String { rawValue }
 
@@ -19,6 +20,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
         case .spaceLens: return "Space Lens"
         case .largeOld: return "Grandes e Antigos"
         case .uninstaller: return "Desinstalador"
+        case .updater: return "Atualizador"
         }
     }
 
@@ -29,6 +31,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
         case .spaceLens: return "circle.hexagongrid"
         case .largeOld: return "doc.badge.clock"
         case .uninstaller: return "square.stack.3d.down.right"
+        case .updater: return "arrow.triangle.2.circlepath.circle"
         }
     }
 }
@@ -120,6 +123,17 @@ final class AppViewModel {
     var isCleaningLeftovers = false
     var uninstallerBanner: CleanBannerMessage?
 
+    // Unified App Updater state
+    var appUpdates: [AppUpdateItem] = []
+    var updateStates: [String: AppUpdateState] = [:]
+    var updaterEnvironment: UpdaterEnvironmentStatus?
+    var updaterWarnings: [String] = []
+    var lastUpdateCheck: Date?
+    var isCheckingUpdates = false
+    var isUpdatingAll = false
+    var isInstallingMas = false
+    private var updateAllTask: Task<Void, Never>?
+
     // Services
     let safetyGuard: SafetyGuard
     let trashService: SafeTrashService
@@ -130,6 +144,7 @@ final class AppViewModel {
     private let appDiscoveryService: AppDiscoveryService
     private let appUninstallerService: AppUninstallerService
     private let leftoverDetectorService: LeftoverDetectorService
+    private let updaterCoordinator: AppUpdaterCoordinator
     private let junkScanner: SystemJunkScanner
     private let smartScanService: SmartScanService
     private let volumeService: VolumeCapacityService
@@ -140,6 +155,9 @@ final class AppViewModel {
         let trash = SafeTrashService(safetyGuard: guardService, sessionLog: log)
         let junk = SystemJunkScanner(safetyGuard: guardService)
         let leftovers = LeftoverDetectorService(safetyGuard: guardService)
+        let discovery = AppDiscoveryService(safetyGuard: guardService)
+        let uninstaller = AppUninstallerService(trashService: trash)
+        let sparkle = SparkleUpdateProvider(trashService: trash, uninstallerService: uninstaller)
         let volume = VolumeCapacityService()
         let smart = SmartScanService(
             junkScanner: junk,
@@ -152,9 +170,13 @@ final class AppViewModel {
         self.trashService = trash
         self.permissionService = PermissionService()
         self.largeOldService = LargeOldFileService(safetyGuard: guardService)
-        self.appDiscoveryService = AppDiscoveryService(safetyGuard: guardService)
-        self.appUninstallerService = AppUninstallerService(trashService: trash)
+        self.appDiscoveryService = discovery
+        self.appUninstallerService = uninstaller
         self.leftoverDetectorService = leftovers
+        self.updaterCoordinator = AppUpdaterCoordinator(
+            appDiscovery: discovery,
+            sparkleProvider: sparkle
+        )
         self.junkScanner = junk
         self.smartScanService = smart
         self.volumeService = volume
@@ -726,5 +748,76 @@ final class AppViewModel {
         )
         volumeCapacity = volumeService.readVolumeCapacity()
         await scanLeftovers()
+    }
+
+    // MARK: - Unified App Updater Actions
+
+    var pendingAppUpdates: [AppUpdateItem] {
+        appUpdates.filter { item in
+            let state = updateStates[item.id] ?? .available
+            if case .updated = state { return false }
+            return true
+        }
+    }
+
+    func checkForAppUpdates() async {
+        guard !isCheckingUpdates else { return }
+        isCheckingUpdates = true
+        defer { isCheckingUpdates = false }
+
+        let result = await updaterCoordinator.checkAllUpdates()
+        appUpdates = result.updates
+        updaterEnvironment = result.environment
+        updaterWarnings = result.warnings
+        lastUpdateCheck = result.checkedAt
+
+        var states: [String: AppUpdateState] = [:]
+        for item in result.updates {
+            states[item.id] = .available
+        }
+        updateStates = states
+    }
+
+    func updateSingleApp(_ item: AppUpdateItem) async {
+        let finalState = await updaterCoordinator.updateSingle(item) { [weak self] state in
+            Task { @MainActor in
+                self?.updateStates[item.id] = state
+            }
+        }
+        updateStates[item.id] = finalState
+        await reloadTrashHistory()
+    }
+
+    func startUpdateAll() {
+        updateAllTask?.cancel()
+        let itemsToUpdate = pendingAppUpdates
+        guard !itemsToUpdate.isEmpty else { return }
+        isUpdatingAll = true
+
+        updateAllTask = Task {
+            for item in itemsToUpdate {
+                if Task.isCancelled { break }
+                await updateSingleApp(item)
+            }
+            self.isUpdatingAll = false
+        }
+    }
+
+    func cancelUpdateAll() {
+        updateAllTask?.cancel()
+        updateAllTask = nil
+        isUpdatingAll = false
+    }
+
+    func installMasViaHomebrew() async {
+        guard !isInstallingMas else { return }
+        isInstallingMas = true
+        defer { isInstallingMas = false }
+        do {
+            try await updaterCoordinator.installMasCLI()
+            await checkForAppUpdates()
+        } catch {
+            updaterWarnings.append("Erro ao instalar `mas`: \(error.localizedDescription)")
+        }
     }
 }
