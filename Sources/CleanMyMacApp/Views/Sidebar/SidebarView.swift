@@ -8,22 +8,13 @@ struct SidebarView: View {
     var body: some View {
         List(selection: $viewModel.selectedDestination) {
             Section("Limpeza") {
-                ForEach(SidebarDestination.allCases) { destination in
-                    NavigationLink(value: destination) {
-                        HStack {
-                            Label(destination.title, systemImage: destination.symbolName)
-                            Spacer()
-                            if let badge = badgeText(for: destination) {
-                                Text(badge)
-                                    .font(.caption2.monospacedDigit().weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(.quaternary, in: Capsule())
-                            }
-                        }
-                    }
-                }
+                sidebarLink(.smartScan)
+                sidebarLink(.systemJunk)
+            }
+
+            Section("Armazenamento") {
+                sidebarLink(.spaceLens)
+                sidebarLink(.largeOld)
             }
         }
         .listStyle(.sidebar)
@@ -66,6 +57,23 @@ struct SidebarView: View {
         .navigationTitle("CleanMyMac")
     }
 
+    private func sidebarLink(_ destination: SidebarDestination) -> some View {
+        NavigationLink(value: destination) {
+            HStack {
+                Label(destination.title, systemImage: destination.symbolName)
+                Spacer()
+                if let badge = badgeText(for: destination) {
+                    Text(badge)
+                        .font(.caption2.monospacedDigit().weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.quaternary, in: Capsule())
+                }
+            }
+        }
+    }
+
     private func badgeText(for destination: SidebarDestination) -> String? {
         switch destination {
         case .smartScan:
@@ -74,6 +82,12 @@ struct SidebarView: View {
         case .systemJunk:
             guard let report = viewModel.junkReport, report.totalBytes > 0 else { return nil }
             return DiskFormatting.bytes(report.totalBytes)
+        case .spaceLens:
+            guard let res = viewModel.spaceLensResult else { return nil }
+            return DiskFormatting.bytes(res.totalAllocatedBytes)
+        case .largeOld:
+            guard !viewModel.largeOldItems.isEmpty else { return nil }
+            return "\(viewModel.largeOldItems.count)"
         }
     }
 }

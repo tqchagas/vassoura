@@ -33,6 +33,10 @@ private struct MainContentView: View {
                 SmartScanView(viewModel: viewModel)
             case .systemJunk:
                 SystemJunkView(viewModel: viewModel)
+            case .spaceLens:
+                SpaceLensView(viewModel: viewModel)
+            case .largeOld:
+                LargeOldView(viewModel: viewModel)
             }
         }
     }

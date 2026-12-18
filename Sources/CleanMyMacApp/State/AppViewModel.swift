@@ -6,6 +6,8 @@ import Observation
 enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
     case smartScan
     case systemJunk
+    case spaceLens
+    case largeOld
 
     var id: String { rawValue }
 
@@ -13,6 +15,8 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .smartScan: return "Varredura Inteligente"
         case .systemJunk: return "Lixo do Sistema"
+        case .spaceLens: return "Space Lens"
+        case .largeOld: return "Grandes e Antigos"
         }
     }
 
@@ -20,6 +24,29 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .smartScan: return "sparkles"
         case .systemJunk: return "trash.circle"
+        case .spaceLens: return "circle.hexagongrid"
+        case .largeOld: return "doc.badge.clock"
+        }
+    }
+}
+
+enum SpaceLensScope: String, CaseIterable, Identifiable, Hashable {
+    case home
+    case macintoshHD
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .home: return "Pasta Pessoal (~)"
+        case .macintoshHD: return "Macintosh HD (/)"
+        }
+    }
+
+    var rootURL: URL {
+        switch self {
+        case .home: return FileManager.default.homeDirectoryForCurrentUser
+        case .macintoshHD: return URL(fileURLWithPath: "/")
         }
     }
 }
@@ -55,10 +82,34 @@ final class AppViewModel {
     var junkSearchQuery = ""
     var junkCleanBanner: CleanBannerMessage?
 
+    // Space Lens state
+    var spaceLensScope: SpaceLensScope = .home
+    var spaceLensResult: DiskScanResult?
+    var spaceLensFocusedNodeIndex: Int32 = 0
+    var spaceLensLayout: SunburstLayout?
+    var isScanningSpaceLens = false
+    var spaceLensProgress: ScanProgress?
+    var spaceLensBanner: CleanBannerMessage?
+    private var spaceLensTask: Task<Void, Never>?
+
+    // Large & Old Files state
+    private var largeOldArena: DiskTreeArena?
+    var largeOldFilter = LargeOldFilter()
+    var largeOldItems: [LargeOldFileItem] = []
+    var selectedLargeOldIDs: Set<Int32> = []
+    var isScanningLargeOld = false
+    var isCleaningLargeOld = false
+    var largeOldProgress: ScanProgress?
+    var largeOldBanner: CleanBannerMessage?
+    private var largeOldTask: Task<Void, Never>?
+
     // Services
     let safetyGuard: SafetyGuard
     let trashService: SafeTrashService
     let permissionService: PermissionService
+    let sunburstEngine = SunburstLayoutEngine()
+    private let diskScanner = FastDiskScanner()
+    private let largeOldService: LargeOldFileService
     private let junkScanner: SystemJunkScanner
     private let smartScanService: SmartScanService
     private let volumeService: VolumeCapacityService
@@ -79,6 +130,7 @@ final class AppViewModel {
         self.safetyGuard = guardService
         self.trashService = trash
         self.permissionService = PermissionService()
+        self.largeOldService = LargeOldFileService(safetyGuard: guardService)
         self.junkScanner = junk
         self.smartScanService = smart
         self.volumeService = volume
@@ -261,5 +313,248 @@ final class AppViewModel {
     func openTrashInFinder() {
         let trashURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
         NSWorkspace.shared.open(trashURL)
+    }
+
+    // MARK: - Space Lens Actions
+
+    func startSpaceLensScan() {
+        spaceLensTask?.cancel()
+        isScanningSpaceLens = true
+        spaceLensProgress = nil
+        spaceLensBanner = nil
+
+        let scope = spaceLensScope
+        let scanner = diskScanner
+        let guardSvc = safetyGuard
+
+        spaceLensTask = Task {
+            do {
+                let result = try await scanner.scanTree(
+                    rootURL: scope.rootURL,
+                    safetyGuard: guardSvc,
+                    onProgress: { [weak self] progress in
+                        Task { @MainActor in
+                            self?.spaceLensProgress = progress
+                        }
+                    }
+                )
+                guard !Task.isCancelled else { return }
+                self.spaceLensResult = result
+                self.spaceLensFocusedNodeIndex = 0
+                self.spaceLensLayout = self.sunburstEngine.buildLayout(arena: result.arena, focusedNodeIndex: 0)
+                if scope == .home {
+                    self.largeOldArena = result.arena
+                    self.recomputeLargeOldItems()
+                }
+            } catch is CancellationError {
+                // Cancelled cleanly by user
+            } catch {
+                self.spaceLensBanner = CleanBannerMessage(
+                    title: "Erro ao mapear disco",
+                    subtitle: error.localizedDescription,
+                    isError: true
+                )
+            }
+            self.isScanningSpaceLens = false
+        }
+    }
+
+    func cancelSpaceLensScan() {
+        spaceLensTask?.cancel()
+        spaceLensTask = nil
+        isScanningSpaceLens = false
+    }
+
+    func focusSpaceLensNode(_ nodeIndex: Int32) {
+        guard let result = spaceLensResult else { return }
+        spaceLensFocusedNodeIndex = nodeIndex
+        spaceLensLayout = sunburstEngine.buildLayout(arena: result.arena, focusedNodeIndex: nodeIndex)
+    }
+
+    func goUpSpaceLens() {
+        guard let result = spaceLensResult, spaceLensFocusedNodeIndex > 0 else { return }
+        let parent = result.arena.nodes[Int(spaceLensFocusedNodeIndex)].parentIndex
+        focusSpaceLensNode(max(0, parent))
+    }
+
+    func trashSpaceLensNode(_ nodeIndex: Int32) async {
+        guard var result = spaceLensResult else { return }
+        let idx = Int(nodeIndex)
+        guard idx > 0 && idx < result.arena.nodes.count else { return }
+
+        let url = result.arena.url(for: nodeIndex)
+        let size = result.arena.nodes[idx].allocatedSize
+        let outcome = await trashService.trash([
+            TrashRequest(url: url, intent: .spaceLens, knownSizeBytes: size, sourceFeature: "Space Lens")
+        ])
+        await reloadTrashHistory()
+
+        if let blocked = outcome.blocked.first {
+            spaceLensBanner = CleanBannerMessage(
+                title: "Bloqueado pela Guarda de Segurança",
+                subtitle: blocked.reason.description,
+                isError: true
+            )
+            return
+        }
+        if let failed = outcome.failed.first {
+            spaceLensBanner = CleanBannerMessage(
+                title: "Não foi possível mover para a Lixeira",
+                subtitle: failed.errorMessage,
+                isError: true
+            )
+            return
+        }
+
+        result.arena.markRemoved(nodeIndex: nodeIndex)
+        spaceLensResult = result
+        spaceLensLayout = sunburstEngine.buildLayout(arena: result.arena, focusedNodeIndex: spaceLensFocusedNodeIndex)
+        if spaceLensScope == .home {
+            largeOldArena = result.arena
+            recomputeLargeOldItems()
+        }
+        volumeCapacity = volumeService.readVolumeCapacity()
+        spaceLensBanner = CleanBannerMessage(
+            title: "\(DiskFormatting.bytes(outcome.reclaimedBytes)) movidos para a Lixeira",
+            subtitle: "\(url.lastPathComponent) enviado para a Lixeira com segurança.",
+            isError: false
+        )
+    }
+
+    // MARK: - Large & Old Actions
+
+    var hasLargeOldSourceArena: Bool {
+        largeOldArena != nil
+    }
+
+    var selectedLargeOldItems: [LargeOldFileItem] {
+        largeOldItems.filter { selectedLargeOldIDs.contains($0.id) }
+    }
+
+    var selectedLargeOldBytes: UInt64 {
+        selectedLargeOldItems.reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    func syncLargeOldFromSpaceLensIfAvailable() {
+        if largeOldArena == nil, let res = spaceLensResult, spaceLensScope == .home {
+            largeOldArena = res.arena
+            recomputeLargeOldItems()
+        }
+    }
+
+    func scanLargeOldFiles() {
+        largeOldTask?.cancel()
+        isScanningLargeOld = true
+        largeOldProgress = nil
+        largeOldBanner = nil
+
+        let homeURL = FileManager.default.homeDirectoryForCurrentUser
+        let scanner = diskScanner
+        let guardSvc = safetyGuard
+
+        largeOldTask = Task {
+            do {
+                let result = try await scanner.scanTree(
+                    rootURL: homeURL,
+                    safetyGuard: guardSvc,
+                    onProgress: { [weak self] progress in
+                        Task { @MainActor in
+                            self?.largeOldProgress = progress
+                        }
+                    }
+                )
+                guard !Task.isCancelled else { return }
+                self.largeOldArena = result.arena
+                if self.spaceLensResult == nil && self.spaceLensScope == .home {
+                    self.spaceLensResult = result
+                    self.spaceLensFocusedNodeIndex = 0
+                    self.spaceLensLayout = self.sunburstEngine.buildLayout(arena: result.arena, focusedNodeIndex: 0)
+                }
+                self.recomputeLargeOldItems()
+            } catch is CancellationError {
+                // Cancelled cleanly
+            } catch {
+                self.largeOldBanner = CleanBannerMessage(
+                    title: "Erro na varredura",
+                    subtitle: error.localizedDescription,
+                    isError: true
+                )
+            }
+            self.isScanningLargeOld = false
+        }
+    }
+
+    func cancelLargeOldScan() {
+        largeOldTask?.cancel()
+        largeOldTask = nil
+        isScanningLargeOld = false
+    }
+
+    func recomputeLargeOldItems() {
+        guard let arena = largeOldArena else {
+            largeOldItems = []
+            return
+        }
+        largeOldItems = largeOldService.extractItems(from: arena, filter: largeOldFilter)
+        let validIDs = Set(largeOldItems.map(\.id))
+        selectedLargeOldIDs = selectedLargeOldIDs.intersection(validIDs)
+    }
+
+    func toggleLargeOldItem(_ item: LargeOldFileItem) {
+        if selectedLargeOldIDs.contains(item.id) {
+            selectedLargeOldIDs.remove(item.id)
+        } else {
+            selectedLargeOldIDs.insert(item.id)
+        }
+    }
+
+    func trashSelectedLargeOld() async {
+        let items = selectedLargeOldItems
+        guard !items.isEmpty, !isCleaningLargeOld else { return }
+        isCleaningLargeOld = true
+        defer { isCleaningLargeOld = false }
+
+        let requests = items.map { item in
+            TrashRequest(
+                url: item.url,
+                intent: .largeOrOldFile,
+                knownSizeBytes: item.sizeBytes,
+                sourceFeature: "Grandes e Antigos"
+            )
+        }
+
+        let result = await trashService.trash(requests)
+        await reloadTrashHistory()
+
+        let trashedPaths = Set(result.trashed.map { $0.originalURL.path })
+        if var arena = largeOldArena {
+            for item in items where trashedPaths.contains(item.url.standardizedFileURL.resolvingSymlinksInPath().path) || trashedPaths.contains(item.url.path) {
+                arena.markRemoved(nodeIndex: item.nodeIndex)
+            }
+            largeOldArena = arena
+            if var sl = spaceLensResult, spaceLensScope == .home {
+                sl.arena = arena
+                spaceLensResult = sl
+                spaceLensLayout = sunburstEngine.buildLayout(arena: arena, focusedNodeIndex: spaceLensFocusedNodeIndex)
+            }
+        }
+
+        selectedLargeOldIDs.removeAll()
+        recomputeLargeOldItems()
+        volumeCapacity = volumeService.readVolumeCapacity()
+
+        if result.trashed.isEmpty && !result.failed.isEmpty {
+            largeOldBanner = CleanBannerMessage(
+                title: "Falha ao mover para a Lixeira",
+                subtitle: result.failed.first?.errorMessage ?? "Verifique as permissões.",
+                isError: true
+            )
+        } else {
+            largeOldBanner = CleanBannerMessage(
+                title: "\(DiskFormatting.bytes(result.reclaimedBytes)) movidos para a Lixeira",
+                subtitle: "\(result.trashed.count) arquivo(s) enviados com segurança para a Lixeira.",
+                isError: false
+            )
+        }
     }
 }
