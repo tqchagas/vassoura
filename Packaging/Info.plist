@@ -5,15 +5,15 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>pt-BR</string>
     <key>CFBundleDisplayName</key>
-    <string>CleanMyMac</string>
+    <string>Vassoura</string>
     <key>CFBundleExecutable</key>
-    <string>CleanMyMacApp</string>
+    <string>VassouraApp</string>
     <key>CFBundleIdentifier</key>
-    <string>com.cleanmymac.native</string>
+    <string>com.vassoura.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>CleanMyMac</string>
+    <string>Vassoura</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

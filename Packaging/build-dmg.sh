@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
-APP_NAME="CleanMyMac"
+APP_NAME="Vassoura"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
 DMG_PATH="$DIST_DIR/$APP_NAME.dmg"
 STAGING_DIR="$DIST_DIR/dmg-staging"
@@ -13,14 +13,14 @@ cd "$ROOT_DIR"
 swift build -c release
 
 BIN_DIR="$(swift build -c release --show-bin-path)"
-EXECUTABLE="$BIN_DIR/CleanMyMacApp"
-RESOURCE_BUNDLE="$BIN_DIR/CleanMyMac_CleanMyMacApp.bundle"
+EXECUTABLE="$BIN_DIR/VassouraApp"
+RESOURCE_BUNDLE="$BIN_DIR/Vassoura_VassouraApp.bundle"
 
 echo "==> Assembling $APP_BUNDLE..."
 rm -rf "$APP_BUNDLE" "$DMG_PATH" "$STAGING_DIR"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 
-cp "$EXECUTABLE" "$APP_BUNDLE/Contents/MacOS/CleanMyMacApp"
+cp "$EXECUTABLE" "$APP_BUNDLE/Contents/MacOS/VassouraApp"
 cp "$ROOT_DIR/Packaging/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 
 if [ -d "$RESOURCE_BUNDLE" ]; then
@@ -31,7 +31,7 @@ fi
 SIGN_ID="${SIGN_IDENTITY:--}"
 echo "==> Signing with identity: $SIGN_ID"
 codesign --force --deep --sign "$SIGN_ID" \
-    --entitlements "$ROOT_DIR/Packaging/CleanMyMac.entitlements" \
+    --entitlements "$ROOT_DIR/Packaging/Vassoura.entitlements" \
     "$APP_BUNDLE"
 
 echo "==> Creating DMG installer at $DMG_PATH..."

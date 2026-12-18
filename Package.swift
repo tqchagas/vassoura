@@ -2,14 +2,14 @@
 import PackageDescription
 
 let package = Package(
-    name: "CleanMyMac",
+    name: "Vassoura",
     defaultLocalization: "pt-BR",
     platforms: [
         .macOS(.v26)
     ],
     products: [
-        .library(name: "CleanMyMacCore", targets: ["CleanMyMacCore"]),
-        .executable(name: "CleanMyMacApp", targets: ["CleanMyMacApp"])
+        .library(name: "VassouraCore", targets: ["VassouraCore"]),
+        .executable(name: "VassouraApp", targets: ["VassouraApp"])
     ],
     targets: [
         .target(
@@ -24,19 +24,19 @@ let package = Package(
             ]
         ),
         .target(
-            name: "CleanMyMacCore",
+            name: "VassouraCore",
             dependencies: ["CSystemScanner"]
         ),
         .executableTarget(
-            name: "CleanMyMacApp",
-            dependencies: ["CleanMyMacCore"],
+            name: "VassouraApp",
+            dependencies: ["VassouraCore"],
             resources: [
                 .process("Resources")
             ]
         ),
         .testTarget(
-            name: "CleanMyMacCoreTests",
-            dependencies: ["CleanMyMacCore"]
+            name: "VassouraCoreTests",
+            dependencies: ["VassouraCore"]
         )
     ]
 )

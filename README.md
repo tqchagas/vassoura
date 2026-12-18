@@ -1,4 +1,4 @@
-# CleanMyMac
+# Vassoura
 
 Um limpador de Mac **100% nativo em SwiftUI (macOS 26 Tahoe / Liquid Glass)** com motor APFS de baixo nível em C (`getattrlistbulk`), feito para encontrar o lixo do sistema, visualizar o uso do disco em anéis interativos, desinstalar apps sem deixar restos, atualizar seus aplicativos e monitorar o Mac direto da barra de menus.
 
@@ -30,22 +30,22 @@ Um limpador de Mac **100% nativo em SwiftUI (macOS 26 Tahoe / Liquid Glass)** co
 - Para compilar do código-fonte: **Xcode / Swift 6.2+**
 
 ### Opção 1 — Instalador `.dmg` (GitHub Releases)
-1. Baixe o `CleanMyMac.dmg` na aba **Releases** deste repositório.
-2. Abra o `.dmg` e arraste **CleanMyMac.app** para a pasta **Applications**.
+1. Baixe o `Vassoura.dmg` na aba **Releases** deste repositório.
+2. Abra o `.dmg` e arraste **Vassoura.app** para a pasta **Applications**.
 3. Como o app é distribuído diretamente fora da Mac App Store (sem assinatura paga da Apple Developer Program), na primeira abertura clique com o botão direito → **Abrir** (ou libere em *Ajustes do Sistema → Privacidade e Segurança*).
 4. *(Opcional, recomendado)* Conceda **Acesso Total ao Disco** em *Ajustes do Sistema → Privacidade e Segurança → Acesso Total ao Disco* para enxergar todas as pastas protegidas da `~/Library`.
 
 ### Opção 2 — Compilar e gerar `.app` e `.dmg` localmente em 1 comando
 ```bash
-git clone https://github.com/<seu-usuario>/clean-my-mac.git
-cd clean-my-mac
+git clone https://github.com/<seu-usuario>/vassoura.git
+cd vassoura
 ./Packaging/build-dmg.sh
-open dist/CleanMyMac.dmg
+open dist/Vassoura.dmg
 ```
 
 Ou rodar direto em desenvolvimento:
 ```bash
-swift run CleanMyMacApp
+swift run VassouraApp
 ```
 
 ---
@@ -55,7 +55,7 @@ swift run CleanMyMacApp
 ```text
 Sources/
 ├── CSystemScanner/     # C11: getattrlistbulk (APFS) e métricas nativas (Mach, sysctl, IOKit, getifaddrs)
-├── CleanMyMacCore/     # Domínio puro em Swift 6 (Sendable, zero SwiftUI, 100% testável)
+├── VassouraCore/     # Domínio puro em Swift 6 (Sendable, zero SwiftUI, 100% testável)
 │   ├── Safety/         # SafetyGuard imutável, SafeTrashService, TrashSessionLog, PermissionService
 │   ├── Scanning/       # DiskTreeArena, FastDiskScanner, VolumeCapacityService, SmartScanService
 │   ├── SystemJunk/     # Catálogo e scanner paralelo de caches e dev tools
@@ -64,7 +64,7 @@ Sources/
 │   ├── Uninstaller/    # AppDiscovery, LibraryFootprintMapper, AppUninstaller, LeftoverDetector
 │   ├── Updater/        # Sparkle (+ GitHub), App Store (mas), Homebrew Cask e Coordinator
 │   └── Monitor/        # SystemMetricsCollector nativo
-└── CleanMyMacApp/      # Interface SwiftUI macOS 26 Liquid Glass + MenuBarExtra + Settings
+└── VassouraApp/      # Interface SwiftUI macOS 26 Liquid Glass + MenuBarExtra + Settings
 ```
 
 ---
