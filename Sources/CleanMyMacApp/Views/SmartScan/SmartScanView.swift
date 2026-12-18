@@ -245,14 +245,12 @@ struct SmartScanView: View {
 
             Spacer(minLength: 4)
 
-            HStack(spacing: 4) {
-                Image(systemName: "shield.lefthalf.filled")
-                    .font(.caption2)
-                    .foregroundStyle(.green)
-                Text("Sempre via Lixeira")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+            Button("Revisar Restos") {
+                viewModel.uninstallerTab = .leftovers
+                viewModel.selectedDestination = .uninstaller
             }
+            .buttonStyle(.glass)
+            .controlSize(.small)
         }
         .padding(18)
         .frame(maxWidth: .infinity, minHeight: 185, alignment: .topLeading)

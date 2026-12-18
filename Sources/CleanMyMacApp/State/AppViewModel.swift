@@ -8,6 +8,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
     case systemJunk
     case spaceLens
     case largeOld
+    case uninstaller
 
     var id: String { rawValue }
 
@@ -17,6 +18,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
         case .systemJunk: return "Lixo do Sistema"
         case .spaceLens: return "Space Lens"
         case .largeOld: return "Grandes e Antigos"
+        case .uninstaller: return "Desinstalador"
         }
     }
 
@@ -26,6 +28,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable, Hashable {
         case .systemJunk: return "trash.circle"
         case .spaceLens: return "circle.hexagongrid"
         case .largeOld: return "doc.badge.clock"
+        case .uninstaller: return "square.stack.3d.down.right"
         }
     }
 }
@@ -103,6 +106,20 @@ final class AppViewModel {
     var largeOldBanner: CleanBannerMessage?
     private var largeOldTask: Task<Void, Never>?
 
+    // Uninstaller & Leftovers state
+    var uninstallerTab: UninstallerTab = .installedApps
+    var uninstallerSearchQuery = ""
+    var installedApps: [InstalledApp] = []
+    var selectedInstalledAppID: String?
+    var selectedRelatedFileIDs: Set<UUID> = []
+    var isLoadingApps = false
+    var isUninstallingApp = false
+    var leftoverItems: [LeftoverItem] = []
+    var selectedLeftoverIDs: Set<UUID> = []
+    var isScanningLeftovers = false
+    var isCleaningLeftovers = false
+    var uninstallerBanner: CleanBannerMessage?
+
     // Services
     let safetyGuard: SafetyGuard
     let trashService: SafeTrashService
@@ -110,6 +127,9 @@ final class AppViewModel {
     let sunburstEngine = SunburstLayoutEngine()
     private let diskScanner = FastDiskScanner()
     private let largeOldService: LargeOldFileService
+    private let appDiscoveryService: AppDiscoveryService
+    private let appUninstallerService: AppUninstallerService
+    private let leftoverDetectorService: LeftoverDetectorService
     private let junkScanner: SystemJunkScanner
     private let smartScanService: SmartScanService
     private let volumeService: VolumeCapacityService
@@ -119,10 +139,11 @@ final class AppViewModel {
         let log = TrashSessionLog()
         let trash = SafeTrashService(safetyGuard: guardService, sessionLog: log)
         let junk = SystemJunkScanner(safetyGuard: guardService)
+        let leftovers = LeftoverDetectorService(safetyGuard: guardService)
         let volume = VolumeCapacityService()
         let smart = SmartScanService(
             junkScanner: junk,
-            leftoverDetector: NoOpLeftoverDetector(),
+            leftoverDetector: leftovers,
             volumeCapacityProvider: volume,
             trashService: trash
         )
@@ -131,6 +152,9 @@ final class AppViewModel {
         self.trashService = trash
         self.permissionService = PermissionService()
         self.largeOldService = LargeOldFileService(safetyGuard: guardService)
+        self.appDiscoveryService = AppDiscoveryService(safetyGuard: guardService)
+        self.appUninstallerService = AppUninstallerService(trashService: trash)
+        self.leftoverDetectorService = leftovers
         self.junkScanner = junk
         self.smartScanService = smart
         self.volumeService = volume
@@ -192,9 +216,11 @@ final class AppViewModel {
         smartScanSummary = summary
         volumeCapacity = summary.volumeCapacity
 
-        // Share the fresh junk report directly with the System Junk view
+        // Share the fresh junk & leftover reports directly with dedicated views
         junkReport = summary.junkReport
         selectedJunkIDs = Set(summary.junkReport.defaultSelectedItems.map(\.id))
+        leftoverItems = summary.allLeftovers
+        selectedLeftoverIDs = Set(summary.highConfidenceLeftovers.map(\.id))
     }
 
     func cleanSmartScan() async {
@@ -556,5 +582,149 @@ final class AppViewModel {
                 isError: false
             )
         }
+    }
+
+    // MARK: - Uninstaller & Leftovers Actions
+
+    var selectedInstalledApp: InstalledApp? {
+        guard let id = selectedInstalledAppID else { return nil }
+        return installedApps.first { $0.id == id }
+    }
+
+    var filteredInstalledApps: [InstalledApp] {
+        let q = uninstallerSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return installedApps }
+        return installedApps.filter {
+            $0.name.lowercased().contains(q) || $0.bundleIdentifier.lowercased().contains(q)
+        }
+    }
+
+    var filteredLeftovers: [LeftoverItem] {
+        let q = uninstallerSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return leftoverItems }
+        return leftoverItems.filter {
+            $0.name.lowercased().contains(q) || $0.locationLabel.lowercased().contains(q)
+        }
+    }
+
+    var selectedLeftoverItems: [LeftoverItem] {
+        leftoverItems.filter { selectedLeftoverIDs.contains($0.id) }
+    }
+
+    var selectedLeftoverBytes: UInt64 {
+        selectedLeftoverItems.reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    func loadInstalledApps() async {
+        guard !isLoadingApps else { return }
+        isLoadingApps = true
+        defer { isLoadingApps = false }
+
+        let apps = await appDiscoveryService.discoverInstalledApps(includeRelatedFiles: true)
+        installedApps = apps
+        if let first = apps.first, selectedInstalledAppID == nil || !apps.contains(where: { $0.id == selectedInstalledAppID }) {
+            selectInstalledApp(first)
+        }
+    }
+
+    func selectInstalledApp(_ app: InstalledApp) {
+        selectedInstalledAppID = app.id
+        selectedRelatedFileIDs = Set(app.relatedFiles.map(\.id))
+    }
+
+    func toggleRelatedFile(_ file: AppRelatedFile) {
+        if selectedRelatedFileIDs.contains(file.id) {
+            selectedRelatedFileIDs.remove(file.id)
+        } else {
+            selectedRelatedFileIDs.insert(file.id)
+        }
+    }
+
+    func uninstallSelectedApp() async {
+        guard let app = selectedInstalledApp, !isUninstallingApp else { return }
+        isUninstallingApp = true
+        uninstallerBanner = nil
+        defer { isUninstallingApp = false }
+
+        if app.isRunning {
+            let terminated = await appUninstallerService.terminateIfRunning(bundleIdentifier: app.bundleIdentifier)
+            if !terminated {
+                uninstallerBanner = CleanBannerMessage(
+                    title: "\(app.name) ainda está aberto",
+                    subtitle: "Encerre o aplicativo manualmente antes de desinstalá-lo.",
+                    isError: true
+                )
+                return
+            }
+        }
+
+        let related = app.relatedFiles.filter { selectedRelatedFileIDs.contains($0.id) }
+        let result = await appUninstallerService.uninstall(app: app, selectedRelatedFiles: related)
+        await reloadTrashHistory()
+
+        if result.trashed.isEmpty && (!result.failed.isEmpty || !result.blocked.isEmpty) {
+            let reason = result.blocked.first?.reason.description ?? result.failed.first?.errorMessage ?? "Erro desconhecido"
+            uninstallerBanner = CleanBannerMessage(
+                title: "Não foi possível desinstalar \(app.name)",
+                subtitle: reason,
+                isError: true
+            )
+            return
+        }
+
+        uninstallerBanner = CleanBannerMessage(
+            title: "\(app.name) desinstalado (\(DiskFormatting.bytes(result.reclaimedBytes)))",
+            subtitle: "\(result.trashed.count) item(ns) — app e restos da Library — movidos para a Lixeira.",
+            isError: false
+        )
+
+        volumeCapacity = volumeService.readVolumeCapacity()
+        await loadInstalledApps()
+    }
+
+    func scanLeftovers() async {
+        guard !isScanningLeftovers else { return }
+        isScanningLeftovers = true
+        defer { isScanningLeftovers = false }
+
+        let found = await leftoverDetectorService.scanLeftovers()
+        leftoverItems = found
+        selectedLeftoverIDs = Set(found.filter { $0.confidence == .high }.map(\.id))
+    }
+
+    func toggleLeftoverItem(_ item: LeftoverItem) {
+        if selectedLeftoverIDs.contains(item.id) {
+            selectedLeftoverIDs.remove(item.id)
+        } else {
+            selectedLeftoverIDs.insert(item.id)
+        }
+    }
+
+    func trashSelectedLeftovers() async {
+        let items = selectedLeftoverItems
+        guard !items.isEmpty, !isCleaningLeftovers else { return }
+        isCleaningLeftovers = true
+        uninstallerBanner = nil
+        defer { isCleaningLeftovers = false }
+
+        let requests = items.map { item in
+            TrashRequest(
+                url: item.url,
+                intent: .leftover,
+                knownSizeBytes: item.sizeBytes,
+                sourceFeature: "Restos de Apps — \(item.locationLabel)"
+            )
+        }
+
+        let result = await trashService.trash(requests)
+        await reloadTrashHistory()
+
+        uninstallerBanner = CleanBannerMessage(
+            title: "\(DiskFormatting.bytes(result.reclaimedBytes)) de restos movidos para a Lixeira",
+            subtitle: "\(result.trashed.count) item(ns) órfãos removidos com segurança.",
+            isError: result.trashed.isEmpty && !result.failed.isEmpty
+        )
+        volumeCapacity = volumeService.readVolumeCapacity()
+        await scanLeftovers()
     }
 }

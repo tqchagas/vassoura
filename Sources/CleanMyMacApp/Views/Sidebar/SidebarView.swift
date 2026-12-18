@@ -16,6 +16,10 @@ struct SidebarView: View {
                 sidebarLink(.spaceLens)
                 sidebarLink(.largeOld)
             }
+
+            Section("Aplicativos") {
+                sidebarLink(.uninstaller)
+            }
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) {
@@ -88,6 +92,9 @@ struct SidebarView: View {
         case .largeOld:
             guard !viewModel.largeOldItems.isEmpty else { return nil }
             return "\(viewModel.largeOldItems.count)"
+        case .uninstaller:
+            guard !viewModel.installedApps.isEmpty else { return nil }
+            return "\(viewModel.installedApps.count)"
         }
     }
 }

@@ -37,6 +37,8 @@ private struct MainContentView: View {
                 SpaceLensView(viewModel: viewModel)
             case .largeOld:
                 LargeOldView(viewModel: viewModel)
+            case .uninstaller:
+                UninstallerView(viewModel: viewModel)
             }
         }
     }
